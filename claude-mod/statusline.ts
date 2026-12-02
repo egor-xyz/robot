@@ -179,6 +179,9 @@ export const compactingOf = (groups: readonly StatusGroup[], at: number): Status
     return { ...group, spans: [{ text: ctx.text.replace(/^ctx /, `ctx ${left}`) + right, color: COMPACTING_COLOR }] }
   })
 
+/** True while the person picks an agent in the list under the prompt: Claude Code's hint line then reads `↑/↓ to select`. */
+export const isAgentPickOf = (hint: string): boolean => hint.includes('↓ to select')
+
 /** The line's text, colours left out. */
 export const textOfStatus = (spans: readonly Span[]): string => spans.map(span => span.text).join('')
 

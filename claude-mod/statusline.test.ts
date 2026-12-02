@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { cellsOf } from './frames'
 import type { Span } from './frames'
-import { accountNameOf, coldGroupOf, compactingOf, COMPACTING_COLOR, effortColorOf, fitStatus, groupsOf, isSameName, modelColorOf, leftOf, modelNameOf, SHIMMER, statusOf, textOfStatus, wavedOf } from './statusline'
+import { accountNameOf, coldGroupOf, compactingOf, COMPACTING_COLOR, effortColorOf, fitStatus, groupsOf, isAgentPickOf, isSameName, modelColorOf, leftOf, modelNameOf, SHIMMER, statusOf, textOfStatus, wavedOf } from './statusline'
 import { shadeOf } from './shimmer'
 
 const plain = (spans: Span[]) => textOfStatus(spans)
@@ -189,4 +189,13 @@ test('on a narrow screen the cache-cold part outlives ctx, and both keep their o
 
   expect(plain(fitStatus(groups, 19))).toBe('❄ cache cold · 117k')
   expect(plain(fitStatus(groups, 30))).toBe('ctx 23% | ❄ cache cold · 117k')
+})
+
+test('the agent pick hint hides the lines; other hints keep them', () => {
+  expect(isAgentPickOf('↑/↓ to select')).toBe(true)
+  expect(isAgentPickOf('↑/↓ to select · Enter to view · Esc to close')).toBe(true)
+  expect(isAgentPickOf('(shift+tab to cycle)')).toBe(false)
+  expect(isAgentPickOf('? for shortcuts')).toBe(false)
+  expect(isAgentPickOf('Press up to select a queued message to edit')).toBe(false)
+  expect(isAgentPickOf('')).toBe(false)
 })

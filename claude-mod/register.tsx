@@ -14,7 +14,7 @@ import { ACTS, INITIAL, actOf, animationOf, randomInt, step } from './robot'
 import type { ActName, RobotState } from './robot'
 import { isQuestion } from './ask'
 import { isCompactingMessage, robotWord } from './spinner'
-import { accountNameOf, coldGroupOf, compactingOf, fitStatus, groupsOf, modelNameOf, SHIMMER, wavedOf } from './statusline'
+import { accountNameOf, coldGroupOf, compactingOf, fitStatus, groupsOf, isAgentPickOf, modelNameOf, SHIMMER, wavedOf } from './statusline'
 import { MAX_AGENT_LINES, agentDefOf, agentGroupsOf, agentPaneLinesOf, moreOf, stepTokensOf, topRowsOf, viewedStatusOf } from './agents'
 import type { AgentDef, AgentRow, StepUsage } from './agents'
 import { isColdAt, learnedTtlOf, storedTtlOf, ttlOf } from './cache'
@@ -909,6 +909,8 @@ export const register: Register = (on, options) => {
   // The status line, then one line for each running subagent: rows above Claude Code's own hint line, which stays as it is.
   on('ui.render', { component: 'PromptHint' }, async ($, e, next) => {
     if (!isStatusOn && !isAgentLinesOn && !isLineOn) return next(e)
+    // While the person picks an agent in the list, the lines stay out of its way.
+    if (isAgentPickOf(e.props.hint)) return next(e)
     const { value: status = [] } = await $.state.get(STATUS)
     const { value: agentRows = [] } = isAgentLinesOn ? await $.state.get(AGENT_ROWS) : { value: [] }
     const { value: changes = [] } = isLineOn ? await $.state.get(CHANGES) : { value: [] }
