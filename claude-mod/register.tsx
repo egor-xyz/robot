@@ -627,6 +627,8 @@ export const register: Register = (on, options) => {
   const isFriendsOn = options.subagentFriends !== false
   const isWaveOn = options.branchWave !== false && !isCalm
   const isAgentLinesOn = options.agentLines !== false
+  // The status line swaps in the viewed agent's model, so agents are tracked while it shows, even with their own lines off.
+  const isAgentTrackOn = isAgentLinesOn || isStatusOn
   // The PR and the changed files share one line and one setting: it starts both lookups.
   const isLineOn = options.changesLine !== false
   const isUpdateOn = options.updateToast !== false
@@ -659,7 +661,7 @@ export const register: Register = (on, options) => {
         await $.state.set(IS_COMPACTING, isSpinnerFactory)
       }
       const seen = seenViewAgent && JSON.stringify(seenViewAgent)
-      if (isAgentLinesOn && seenViewAgent !== undefined && seen !== wroteViewAgent) {
+      if (isAgentTrackOn && seenViewAgent !== undefined && seen !== wroteViewAgent) {
         wroteViewAgent = seen
         await $.state.set(VIEWED_AGENT, { ...seenViewAgent } as Record<string, string>)
       }
@@ -689,14 +691,14 @@ export const register: Register = (on, options) => {
     }
 
     const checkAgents = async () => {
-      if (!isFriendsOn && !isAgentLinesOn) return
+      if (!isFriendsOn && !isAgentTrackOn) return
       try {
         const agents = await $.agent.list()
         const live = agents.filter(agent => ['pending', 'running', 'waiting'].includes(agent.status) && agent.type !== 'teammate')
         // An agent that ended without a turn.complete (stopped, failed) leaves its line here.
         // One that started before a reload (/reload-plugins, an update) missed agent.spawn: it gets its line here,
         // with the model and effort its definition file names until its next step says the real ones. Files are read only for such new agents.
-        if (isAgentLinesOn) {
+        if (isAgentTrackOn) {
           const held = (await $.state.get(AGENT_ROWS)).value ?? []
           const fresh = live.filter(agent => !held.some(row => row.id === agent.id))
           const defs = fresh.length > 0 ? new Map(await Promise.all(fresh.map(async agent => [agent.id, await agentDefFor($, agent.type)] as const))) : new Map<string, AgentDef>()
@@ -770,7 +772,7 @@ export const register: Register = (on, options) => {
     }
     // A subagent's step starts with the model and effort it runs on: a slow step shows them before it ends.
     // The same array comes back when nothing differs, so most steps write nothing.
-    if (isAgentLinesOn && e.agentId) {
+    if (isAgentTrackOn && e.agentId) {
       await updateAgentRows($, rows => (!rows.some(row => row.id === e.agentId && ((e.model && modelNameOf(row.model) !== modelNameOf(e.model)) || (typeof e.effort === 'string' && row.effort !== e.effort)))
         ? rows
         : rows.map(row => (row.id !== e.agentId ? row : { ...row, model: e.model || row.model, effort: typeof e.effort === 'string' ? e.effort : row.effort }))))
@@ -782,7 +784,7 @@ export const register: Register = (on, options) => {
       await $.state.set(CACHE_PROMPT, stepped.usage.cache_read_input_tokens + stepped.usage.cache_creation_input_tokens + stepped.usage.input_tokens)
     }
     // A subagent's model request: its line counts the tokens and shows the model and effort it ran with.
-    if (isAgentLinesOn && e.agentId && stepped.usage) {
+    if (isAgentTrackOn && e.agentId && stepped.usage) {
       const { usage } = stepped
       await updateAgentRows($, rows => (!rows.some(row => row.id === e.agentId) ? rows : rows.map(row => (row.id !== e.agentId ? row : {
         ...row,
@@ -797,7 +799,7 @@ export const register: Register = (on, options) => {
   // A subagent starts: it gets a line under the status line.
   on('agent.spawn', async ($, e, next) => {
     const started = await next(e)
-    if (!isAgentLinesOn || started.deny !== undefined || !started.agentId || e.subagentType === 'teammate') return started
+    if (!isAgentTrackOn || started.deny !== undefined || !started.agentId || e.subagentType === 'teammate') return started
     const row: AgentRow = { id: started.agentId, type: e.subagentType, description: e.description, model: started.model, startedAt: Date.now(), tokens: 0, ...(e.parentAgentId ? { parentId: e.parentAgentId } : {}) }
     await updateAgentRows($, rows => [...rows.filter(other => other.id !== row.id), row])
     return started
@@ -912,13 +914,13 @@ export const register: Register = (on, options) => {
     // While the person picks an agent in the list, the lines stay out of its way.
     if (isAgentPickOf(e.props.hint)) return next(e)
     const { value: status = [] } = await $.state.get(STATUS)
-    const { value: agentRows = [] } = isAgentLinesOn ? await $.state.get(AGENT_ROWS) : { value: [] }
+    const { value: agentRows = [] } = isAgentTrackOn ? await $.state.get(AGENT_ROWS) : { value: [] }
     const { value: changes = [] } = isLineOn ? await $.state.get(CHANGES) : { value: [] }
     const { value: pr = NO_PR } = isLineOn ? await $.state.get(CHANGES_PR) : { value: undefined }
     const { value: prInfo = NO_PR_INFO } = isLineOn ? await $.state.get(PR) : { value: undefined }
     const { value: coldTokens = 0 } = isColdOn && isStatusOn ? await $.state.get(COLD_TOKENS) : { value: 0 }
     // The agent whose transcript is in view, when it still has a row: a finished one has none, and line 1 is the main line.
-    const { value: viewedIds = {} } = isAgentLinesOn ? await $.state.get(VIEWED_AGENT) : { value: {} as Record<string, string> }
+    const { value: viewedIds = {} } = isAgentTrackOn ? await $.state.get(VIEWED_AGENT) : { value: {} as Record<string, string> }
     const viewedId = viewedIds[e.surface] ?? ''
     const viewed = viewedId ? agentRows.find(row => row.id === viewedId) : undefined
     const theirs = await next(e)
@@ -946,7 +948,7 @@ export const register: Register = (on, options) => {
     const agentLines: Span[][] = []
     // The index of the `+N more` line, a button that opens the panel with all of them.
     let moreAt = -1
-    if (agentRows.length > 0) {
+    if (isAgentLinesOn && agentRows.length > 0) {
       if (viewed) {
         // An agent in view: line 1 tells about it, so no agent lines; without line 1, only its own line.
         if (!isLineOneDrawn) agentLines.push([AGENT_MARK, ...fitStatus(agentGroupsOf(viewed, now), columns - AGENT_MARK.text.length)])
